@@ -1,0 +1,259 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>ANVIL LAB</title>
+<meta name="claude:search" content="A Minecraft Java Edition anvil and enchantment simulator. Pick items and enchanted books, combine them, see level costs and history, find the cheapest book order and save builds. Grey Minecraft-style inventory with drag and drop, and optional textures loaded from your own game files.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}body{margin:0;background:#2b2118;color:#3f3f3f;font:14px/1.35 'Mojangles','Pixelify Sans',monospace}
+h2,h3{margin:8px 0 4px;font-size:16px}header{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 12px;color:#fff}header h1{margin:0;font-size:22px;text-shadow:2px 2px #000}
+main{display:grid;grid-template-columns:1.15fr 1fr .9fr;gap:10px;padding:10px;align-items:start}
+section{background:#c6c6c6;border:4px solid;border-color:#fff #555 #555 #fff;outline:2px solid #000;padding:8px;min-width:0}
+button,select,input{font:inherit;color:#fff;background:#6f6f6f;border:2px solid;border-color:#aaa #373737 #373737 #aaa;outline:1px solid #000;padding:3px 8px;margin:2px;text-shadow:1px 1px #222}
+input{background:#000;border-color:#373737 #aaa #aaa #373737}button{cursor:pointer}button:hover:enabled,.on{background:#7b84b8}button:disabled{color:#aaa;background:#4c4c4c;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));max-height:60vh;overflow-y:auto;align-content:start}
+.slot{aspect-ratio:1;background:#8b8b8b;border:2px solid;border-color:#373737 #fff #fff #373737;outline:0;margin:0;padding:2px;position:relative;touch-action:pan-y;user-select:none}
+.slot:hover:enabled{background:#c5c5c5}.slot.on{background:#8b8b8b;box-shadow:inset 0 0 0 2px #ff0}.slot.dim{opacity:.4}
+.sp{display:block;position:relative;width:100%;aspect-ratio:1;pointer-events:none}.sp img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;-webkit-user-drag:none}
+.gl{position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,#b05cffaa 50%,transparent 65%);background-size:300% 100%;animation:g 2.5s linear infinite;mask-size:contain;mask-repeat:no-repeat;mask-position:center}
+@keyframes g{from{background-position:100% 0}to{background-position:-50% 0}}@media(prefers-reduced-motion:reduce){.gl{animation:none}}
+.gui{position:relative;aspect-ratio:176/76;container-type:inline-size;border:2px solid #555;image-rendering:pixelated}
+.gui>*{position:absolute}.gui .slot{width:10.3%;top:60%}.title{left:34%;top:6%;font-size:5cqw}.name{left:33.5%;top:25%;width:62%;height:22%;background:#4a4131;color:#fff;border:2px solid #222;padding:2px 6px;overflow:hidden;white-space:nowrap;font-size:4.5cqw}
+.deco{font-size:11cqw;line-height:1;top:57%;color:#777}.ham{left:8%;top:10%;width:17%}.tex .deco,.tex .ham{display:none}
+.drop-ok{box-shadow:0 0 0 3px #3c3!important}.drop-no{box-shadow:0 0 0 3px #c22!important}
+.bad{color:#a00}.ok{color:#176b00}.row{border-top:2px solid #8b8b8b;padding:4px 0}.big{width:128px;margin:6px auto;padding:8px}
+#tip,#ghost{position:fixed;pointer-events:none;z-index:20;display:none}#tip{background:#100010f2;color:#fff;border:2px solid #3b0f8a;outline:2px solid #100010;padding:6px 8px;max-width:240px;white-space:pre-line}#ghost{width:40px}
+.tabs{display:none}@media(max-width:900px){main{grid-template-columns:1fr}.tabs{display:block}section:not(.show){display:none}}
+</style></head><body><div id="app"></div><div id="tip" role="tooltip"></div><img id="ghost" class="sp" alt="">
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<script id="engine">
+// DATA: id|max level|anvil cost|category|effect
+const E={};`protection|4|1|Armour|Reduces most damage
+fire_protection|4|2|Armour|Reduces fire and lava damage and burn time
+feather_falling|4|2|Armour|Reduces fall damage
+blast_protection|4|4|Armour|Reduces explosion damage and knockback
+projectile_protection|4|2|Armour|Reduces projectile damage
+respiration|3|4|Armour|Breathe longer underwater
+aqua_affinity|1|4|Armour|Normal mining speed underwater
+thorns|3|8|Armour|Hurts attackers, costs extra durability
+depth_strider|3|4|Armour|Faster movement in water
+frost_walker|2|4|Armour|Freezes water under you
+binding_curse|1|8|Curse|Cannot be taken off once worn (except Creative)
+soul_speed|3|8|Armour|Faster on soul sand and soul soil
+swift_sneak|3|8|Armour|Faster sneaking
+sharpness|5|1|Weapon|Extra melee damage
+smite|5|2|Weapon|Extra damage to undead mobs
+bane_of_arthropods|5|2|Weapon|Extra damage to spiders and similar mobs
+knockback|2|2|Weapon|Knocks targets further
+fire_aspect|2|4|Weapon|Sets targets on fire
+looting|3|4|Weapon|More mob drops
+sweeping_edge|3|4|Weapon|Stronger sweep attacks
+efficiency|5|1|Tool|Faster mining
+silk_touch|1|8|Tool|Blocks drop themselves
+unbreaking|3|2|General|Loses durability less often
+fortune|3|4|Tool|More drops from ores, crops and some blocks
+power|5|1|Ranged|More arrow damage
+punch|2|4|Ranged|More arrow knockback
+flame|1|4|Ranged|Arrows set targets on fire
+infinity|1|8|Ranged|Normal arrows are not used up (keep one)
+luck_of_the_sea|3|4|Fishing|Better fishing treasure odds
+lure|3|4|Fishing|Fish bite sooner
+loyalty|3|2|Trident|Thrown trident returns
+impaling|5|4|Trident|Extra damage to aquatic mobs
+riptide|3|4|Trident|Launches you in water or rain
+channeling|1|8|Trident|Calls lightning in thunderstorms
+multishot|1|4|Ranged|Fires three projectiles
+quick_charge|3|2|Ranged|Faster crossbow loading
+piercing|4|1|Ranged|Arrows pass through mobs
+density|5|2|Mace|More smash damage per block fallen
+breach|4|4|Mace|Ignores part of armour
+wind_burst|3|4|Mace|Smash attack bounces you up
+lunge|3|2|Spear|Jab throws you forward
+mending|1|4|General|XP orbs repair the item
+vanishing_curse|1|8|Curse|Item disappears when you die`.split('\n').forEach(s=>{const[id,max,cost,cat,d]=s.split('|');E[id]={max:+max,cost:+cost,cat,d,name:id.endsWith('_curse')?'Curse of '+(id[0]=='b'?'Binding':'Vanishing'):id.split('_').map(w=>w=='of'||w=='the'?w:w[0].toUpperCase()+w.slice(1)).join(' ')}});
+const X=[['sharpness','smite','bane_of_arthropods','impaling','density','breach'],['protection','fire_protection','blast_protection','projectile_protection'],['depth_strider','frost_walker'],['fortune','silk_touch'],['infinity','mending'],['multishot','piercing'],['riptide','loyalty'],['riptide','channeling']];
+const clash=(a,b)=>a!==b&&X.some(g=>g.includes(a)&&g.includes(b));
+const W=s=>s.split(' '),gen=W('unbreaking mending vanishing_curse'),melee=W('sharpness smite bane_of_arthropods'),tool=W('efficiency fortune silk_touch'),arm=W('protection fire_protection blast_protection projectile_protection thorns binding_curse');
+const tools='Wooden Stone Copper Iron Golden Diamond Netherite',armor='Leather Copper Chainmail Iron Golden Diamond Netherite';
+const I={};const add=(cat,name,icon,list,mats)=>(mats?mats.split(' '):['']).forEach(m=>{const n=(m+' '+name).trim();I[n]={cat,name:n,mat:m||name,icon,ok:list}});
+add('Weapons','Sword','🗡️',[...melee,...gen,...W('knockback fire_aspect looting sweeping_edge')],tools);
+add('Weapons','Spear','🔱',[...melee,...gen,...W('knockback fire_aspect looting lunge')],tools);
+add('Weapons','Axe','🪓',[...melee,...tool,...gen],tools);
+add('Weapons','Mace','🔨',[...W('density breach wind_burst smite bane_of_arthropods fire_aspect'),...gen]);
+add('Weapons','Trident','🔱',[...W('loyalty impaling riptide channeling'),...gen]);
+[['Pickaxe','⛏️'],['Shovel','🥄'],['Hoe','🌾']].forEach(([n,i])=>add('Tools',n,i,[...tool,...gen],tools));
+add('Tools','Shears','✂️',['efficiency',...gen]);
+add('Armour','Helmet','🪖',[...arm,...gen,'respiration','aqua_affinity'],armor);add('Armour','Turtle Shell','🐢',[...arm,...gen,'respiration','aqua_affinity']);
+add('Armour','Chestplate','👕',[...arm,...gen],armor);add('Armour','Leggings','👖',[...arm,...gen,'swift_sneak'],armor);
+add('Armour','Boots','🥾',[...arm,...gen,...W('feather_falling depth_strider frost_walker soul_speed')],armor);
+add('Ranged','Bow','🏹',[...W('power punch flame infinity'),...gen]);add('Ranged','Crossbow','🏹',[...W('multishot piercing quick_charge'),...gen]);
+add('Other','Fishing Rod','🎣',[...W('luck_of_the_sea lure'),...gen]);add('Other','Elytra','🪽',[...gen,'binding_curse']);
+['Shield','Flint and Steel','Brush','Carrot on a Stick','Warped Fungus on a Stick'].forEach(n=>add('Other',n,'🧰',gen));
+['Carved Pumpkin','Skeleton Skull','Wither Skeleton Skull','Zombie Head','Creeper Head','Piglin Head','Dragon Head','Player Head'].forEach(n=>add('Other',n,'🎃',['binding_curse','vanishing_curse']));
+add('Other','Compass','🧭',['vanishing_curse']);
+// ENGINE (Java anvil rules). p = prior work penalty
+function combine(l,r,creative){
+ if(!l||!r)return null;
+ if(r.id!=='book'&&r.id!==l.id)return{err:'The right slot needs a book or the same item.'};
+ const e={...l.e},notes=[];let cost=0,extra=0,applied=0;
+ for(const[k,v]of Object.entries(r.e)){
+  let ok=creative||l.id==='book'||I[l.id].ok.includes(k);
+  for(const o in l.e)if(clash(k,o)){ok=false;extra++;notes.push(E[k].name+' conflicts with '+E[o].name+' (+1)')}
+  if(!ok){notes.push(E[k].name+' was not applied');continue}
+  const a=e[k]||0,lv=Math.min(E[k].max,a===v?v+1:Math.max(a,v));
+  e[k]=lv;applied++;cost+=(r.id==='book'?Math.max(1,Math.floor(E[k].cost/2)):E[k].cost)*lv;
+ }
+ if(!applied)return{err:'Nothing can be transferred. '+notes.join('. ')};
+ const total=cost+extra+l.p+r.p;
+ return{item:{id:l.id,e,p:Math.max(l.p,r.p)*2+1},cost,extra,lp:l.p,rp:r.p,total,notes,tooExpensive:!creative&&total>=40};
+}
+// Tries every merge tree; keeps the cheapest result for each prior work value
+function cheapest(base,books,creative){
+ const leaf=[base,...books.map(b=>({id:'book',e:b,p:0}))],memo={};
+ const solve=m=>{if(memo[m])return memo[m];const best={};
+  if(!(m&(m-1))){const i=Math.log2(m);best[leaf[i].p]={item:leaf[i],sum:0,steps:[]}}
+  else for(let a=(m-1)&m;a;a=(a-1)&m){const b=m^a;if(b&1)continue;
+   for(const x of Object.values(solve(a)))for(const y of Object.values(solve(b))){
+    const c=combine(x.item,y.item,creative);if(!c||c.err||c.tooExpensive||c.notes.length)continue;
+    const s=x.sum+y.sum+c.total,q=c.item.p;
+    if(!best[q]||s<best[q].sum)best[q]={item:c.item,sum:s,steps:[...x.steps,...y.steps,{l:x.item,r:y.item,cost:c.total}]}}}
+  return memo[m]=best};
+ return Object.values(solve((1<<leaf.length)-1)).sort((a,b)=>a.sum-b.sum)[0];
+}
+const points=L=>L<=16?L*L+6*L:L<=31?2.5*L*L-40.5*L+360:4.5*L*L-162.5*L+2220;
+const spent=(L,bar,c)=>{const at=n=>points(n)+bar*(points(n+1)-points(n));return Math.round(at(L)-at(L-c))};
+function tests(){
+ const it=(id,e={},p=0)=>({id,e,p}),bk=e=>it('book',e),s='Diamond Sword';
+ let chain=it('book',{power:1}),pen=[0];for(let i=0;i<5;i++){chain=combine(chain,bk({power:1}),true).item;pen.push(chain.p)}
+ return[['Sharpness V book costs 5',combine(it(s),bk({sharpness:5})).total===5],
+ ['Soul Speed III boots cost 12',combine(it('Diamond Boots'),bk({soul_speed:3})).total===12],
+ ['Sharpness IV + IV = V',combine(bk({sharpness:4}),bk({sharpness:4})).item.e.sharpness===5],
+ ['Penalty 0,1,3,7,15,31',pen.join()==='0,1,3,7,15,31'],
+ ['40+ rejected in Survival',combine(it(s,{},39),bk({sharpness:1})).tooExpensive===true],
+ ['Creative has no 39 limit',combine(it(s,{},39),bk({sharpness:1}),true).tooExpensive===false],
+ ['Fortune and Silk Touch clash',!!combine(it('Diamond Pickaxe',{fortune:3}),bk({silk_touch:1})).err]];
+}
+</script>
+<script>
+const h=htm.bind(React.createElement),{useState,useEffect}=React,R=['','I','II','III','IV','V','VI'];
+const load=()=>{try{return JSON.parse(localStorage.getItem('anvil'))||{}}catch{return{}}};
+const label=x=>!x?'Empty':(x.id==='book'?'📘 Book':I[x.id].icon+' '+x.id);
+const list=e=>Object.entries(e).map(([k,v])=>E[k].name+(E[k].max>1?' '+R[v]:'')).join(', ')||'no enchantments';
+const BEST={Sword:'sharpness:5 looting:3 sweeping_edge:3',Pickaxe:'efficiency:5 fortune:3',Axe:'efficiency:5 sharpness:5',Shovel:'efficiency:5 silk_touch:1',Hoe:'efficiency:5 fortune:3',Helmet:'protection:4 respiration:3 aqua_affinity:1',Chestplate:'protection:4',Leggings:'protection:4 swift_sneak:3',Boots:'protection:4 feather_falling:4 depth_strider:3 soul_speed:3',Bow:'power:5 flame:1 punch:2',Crossbow:'quick_charge:3 piercing:4',Trident:'impaling:5 loyalty:3 channeling:1',Mace:'density:5 wind_burst:3',Spear:'sharpness:5 lunge:3',['Fishing Rod']:'luck_of_the_sea:3 lure:3'};
+// ICONS: original 8x8 placeholders, replaced by the user's own textures when loaded
+const ART={Sword:'......##|.....###|....###.|#..###..|.####...|..##....|.#.##...|#.......',Pickaxe:'..####..|.....##.|....#.#.|...#..#.|..#...#.|.#......|#.......|........',Axe:'...##...|..####..|..#####.|....##..|...#....|..#.....|.#......|#.......',Shovel:'.....##.|....####|....####|...#.##.|..#.....|.#......|##......|##......',Helmet:'........|.######.|########|##....##|##....##|........|........|........',Chestplate:'##....##|########|########|.######.|.######.|.######.|.######.|........',Leggings:'.######.|.######.|.##..##.|.##..##.|.##..##.|.##..##.|.##..##.|........',Boots:'........|........|.##..##.|.##..##.|.##..##.|###..###|###..###|........',Book:'.######.|#######.|##..###.|#######.|#######.|#######.|######..|........',Other:'........|..####..|.######.|.##..##.|.##..##.|.######.|..####..|........'};
+const COL={Netherite:'#4d3b40',Diamond:'#2fd6c8',Golden:'#f2c230',Iron:'#eee',Copper:'#d8743f',Leather:'#8a5232',Wooden:'#8a6a35',Stone:'#666',Chainmail:'#aaa',book:'#8b2fc9'};
+const art=(k,c)=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges" fill="'+c+'">'+ART[k].split('|').map((r,y)=>[...r].map((p,x)=>p=='#'?`<rect x="${x}" y="${y}" width="1" height="1"/>`:'').join('')).join('')+'</svg>');
+const file=n=>({'Turtle Shell':'turtle_helmet','Crossbow':'crossbow_standby','Compass':'compass_00',book:'enchanted_book'}[n]||n.toLowerCase().replace(/ /g,'_'));
+let TEX={};try{TEX=JSON.parse(localStorage.getItem('anvil-tex'))||{}}catch{}
+const src=n=>TEX[file(n)]||art(n==='book'?'Book':Object.keys(ART).find(k=>n.endsWith(k))||(n.endsWith('Hoe')?'Axe':/Spear|Trident/.test(n)?'Shovel':'Other'),COL[n.split(' ')[0]]||'#555');
+const Sp=({n,g})=>h`<span class="sp"><img src=${src(n)} alt=""/>${g&&h`<span class="gl" style=${{maskImage:`url("${src(n)}")`}}></span>`}</span>`;
+const tip=x=>x?(x.id==='book'?'Enchanted Book':x.id)+Object.entries(x.e).map(([k,v])=>'\n'+E[k].name+' '+R[v]).join(''):'';
+// FONT: builds Mojangles from the bitmap glyph sheets in the user's own game JAR
+function useFont(buf){const f=new FontFace('Mojangles',buf);document.fonts.add(f);return f.load()}
+try{const d=localStorage.getItem('anvil-font');if(d)useFont(Uint8Array.from(atob(d),c=>c.charCodeAt(0)).buffer)}catch{}
+async function buildFont(z){
+ const path=(id,dir,ext)=>{const[ns,p]=id.includes(':')?id.split(':'):['minecraft',id];return`assets/${ns}/${dir}/${p}${ext}`};
+ const seen=new Map();
+ async function read(id){
+  const j=z.file(path(id,'font','.json'));if(!j)return;
+  for(const p of JSON.parse(await j.async('string')).providers){
+   if(p.filter&&(p.filter.uniform||p.filter.jp))continue;
+   if(p.type==='reference')await read(p.id);
+   if(p.type==='space')for(const[c,a]of Object.entries(p.advances))if(!seen.has(c))seen.set(c,{a,runs:[]});
+   if(p.type!=='bitmap')continue;
+   const img=new Image();img.src='data:image/png;base64,'+await z.file(path(p.file,'textures','')).async('base64');await img.decode();
+   const cv=document.createElement('canvas');cv.width=img.width;cv.height=img.height;const g=cv.getContext('2d');g.drawImage(img,0,0);
+   const px=g.getImageData(0,0,img.width,img.height).data,rows=p.chars.map(r=>[...r]),cw=img.width/rows[0].length,ch=img.height/rows.length,k=(p.height??8)/ch;
+   rows.forEach((row,ry)=>row.forEach((c,cx)=>{if(c==='\u0000'||seen.has(c))return;const runs=[];let wide=0;
+    for(let y=0;y<ch;y++)for(let x=0,start=-1;x<=cw;x++){const on=x<cw&&px[((ry*ch+y)*img.width+cx*cw+x)*4+3]>0;
+     if(on&&start<0)start=x;if(!on&&start>=0){runs.push([start*k,(p.ascent-y*k),(x-start)*k,k]);wide=Math.max(wide,x);start=-1}}
+    seen.set(c,{a:Math.floor(.5+wide*k)+1,runs})}))}
+ }
+ await read('minecraft:default');
+ if(!seen.has('A'))return false;
+ const u=v=>Math.round(v*100),glyphs=[new opentype.Glyph({name:'.notdef',advanceWidth:600,path:new opentype.Path()})];
+ for(const[c,{a,runs}]of seen){const code=c.codePointAt(0);if(code>65535)continue;const P=new opentype.Path();
+  for(const[x,top,w,h]of runs){P.moveTo(u(x),u(top));P.lineTo(u(x+w),u(top));P.lineTo(u(x+w),u(top-h));P.lineTo(u(x),u(top-h));P.close()}
+  glyphs.push(new opentype.Glyph({name:'u'+code,unicode:code,advanceWidth:u(a),path:P}))}
+ const buf=new opentype.Font({familyName:'Mojangles',styleName:'Regular',unitsPerEm:1000,ascender:800,descender:-200,glyphs}).toArrayBuffer();
+ await useFont(buf);
+ try{let b='';new Uint8Array(buf).forEach(n=>b+=String.fromCharCode(n));localStorage.setItem('anvil-font',btoa(b))}catch{}
+ return true;
+}
+async function loadTex(files,done){
+ let font=document.fonts&&[...document.fonts].some(f=>f.family.includes('Mojangles'));
+ const want=new Set([...Object.keys(I),'book'].map(file)),put=(path,b64)=>{const n=path.split('/').pop().replace('.png','');if(path.endsWith('gui/container/anvil.png')||/(^|\/)anvil\.png$/.test(path)&&!path.includes('/'))TEX._gui='data:image/png;base64,'+b64;else if(want.has(n))TEX[n]='data:image/png;base64,'+b64};
+ for(const f of files){if(/\.(jar|zip)$/i.test(f.name)){const z=await JSZip.loadAsync(f);try{if(await buildFont(z))font=true}catch(e){console.error(e);font=false}for(const p in z.files)if(/textures\/(item\/|block\/carved_pumpkin|gui\/container\/anvil).*png$/.test(p))put(p,await z.files[p].async('base64'))}
+  else await new Promise(ok=>{const r=new FileReader();r.onload=()=>{put(f.name,r.result.split(',')[1]);ok()};r.readAsDataURL(f)})}
+ try{localStorage.setItem('anvil-tex',JSON.stringify(TEX))}catch{}
+ done([...want].filter(n=>!TEX[n]).concat(font?[]:['Mojangles font (choose the game .jar)']));
+}
+// TOOLTIP
+const T=document.getElementById('tip');
+const showTip=(el,x,y)=>{const t=el&&el.closest&&el.closest('[data-tip]');if(!t||!t.dataset.tip){T.style.display='none';return}T.textContent=t.dataset.tip;T.style.display='block';const w=T.offsetWidth,v=T.offsetHeight;T.style.left=Math.max(4,x+w+16>innerWidth?x-w-12:x+14)+'px';T.style.top=Math.max(4,Math.min(y-12,innerHeight-v-4))+'px'};
+addEventListener('pointermove',e=>showTip(e.target,e.clientX,e.clientY));addEventListener('focusin',e=>{const r=e.target.getBoundingClientRect();showTip(e.target,r.right,r.top)});addEventListener('scroll',()=>T.style.display='none',true);
+function App(){
+ const[s,set]=useState(()=>({l:null,r:null,hist:[],past:[],saved:[],ver:'26.4.1',...load()}));
+ const[tab,setTab]=useState('items'),[q,setQ]=useState(''),[cat,setCat]=useState('All'),[lv,setLv]=useState({}),[plan,setPlan]=useState({}),[res,setRes]=useState(null),[creative,setC]=useState(false),[view,setView]=useState(0),[xp,setXp]=useState([30,0]),[msg,setMsg]=useState('');
+ useEffect(()=>{try{localStorage.setItem('anvil',JSON.stringify(s))}catch{}},[s]);
+ const up=o=>{setRes(null);set({...s,...o})};
+ const out=combine(s.l,s.r,creative),good=out&&!out.err&&!out.tooExpensive,shown=good?out.item:s.l,item=s.l&&s.l.id!=='book'?I[s.l.id]:null;
+ const go=()=>up({l:out.item,r:null,past:[...s.past,{l:s.l,r:s.r,hist:s.hist}],hist:[...s.hist,label(s.l)+' ('+list(s.l.e)+') + '+label(s.r)+' ('+list(s.r.e)+') = '+out.total+' levels'+(creative?' (Creative)':'')]});
+ const btn=(t,f,off,on)=>h`<button class=${on?'on':''} disabled=${off} onClick=${f}>${t}</button>`;
+ const best=item&&BEST[Object.keys(BEST).find(k=>item.name.endsWith(k))];
+ const planned=Object.entries(plan);
+ const run=()=>{const c=item&&cheapest(s.l,planned.map(([k,v])=>({[k]:v})),creative);setRes(c||{fail:1})};
+ const togglePlan=(k,v)=>{const p={...plan};if(p[k])delete p[k];else p[k]=v;setPlan(p);setRes(null)};
+ const slot=(t,x)=>h`<div class="slot"><b>${t}: ${label(x)}</b><br/>${x&&list(x.e)+' | prior work '+x.p}</div>`;
+ const col=i=>view===i?'show':'';
+ const[sel,setSel]=useState(null),[note,setNote]=useState('');
+ const bk=k=>({id:'book',e:{[k]:lv[k]||E[k].max},p:0});
+ const thing=d=>{const[t,v]=d.split(':');return t==='item'?{id:v,e:{},p:0}:t==='book'?bk(v):t==='out'?null:s[v]};
+ const fits=(x,side)=>side==='l'||(x.id==='book'?!item||creative||Object.keys(x.e).every(k=>item.ok.includes(k)):!!s.l&&x.id===s.l.id);
+ const drop=(d,to)=>{const x=thing(d),from=d.startsWith('slot:')&&d.slice(5);if(!x||from===to)return;
+  if(to==='inv'){if(from)up({[from]:null,past:[],hist:[]});return}
+  if(!fits(x,to)){setMsg('That cannot go in that slot.');return}
+  const o={[to]:x};if(from)o[from]=null;if(to==='l'){o.past=[];o.hist=[];setPlan({})}setMsg('');up(o)};
+ const api=React.useRef({});api.current={drop,thing,fits};
+ useEffect(()=>{const G=document.getElementById('ghost');let d=null,moved=false;
+  const mark=()=>document.querySelectorAll('.drop-ok,.drop-no').forEach(n=>n.classList.remove('drop-ok','drop-no'));
+  const at=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-drop]');
+  const down=e=>{const t=e.target.closest('[data-drag]');moved=false;if(t&&e.button===0)d={k:t.dataset.drag,img:t.querySelector('img'),x:e.clientX,y:e.clientY}};
+  const move=e=>{if(!d||!d.img)return;if(!moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<6)return;moved=true;G.src=d.img.src;G.style.display='block';G.style.left=e.clientX-20+'px';G.style.top=e.clientY-20+'px';T.style.display='none';mark();const z=at(e),x=api.current.thing(d.k);if(z&&x&&z.dataset.drop!=='inv')z.classList.add(api.current.fits(x,z.dataset.drop)?'drop-ok':'drop-no')};
+  const end=e=>{if(d&&moved&&e.type==='pointerup'){const z=at(e);if(z)api.current.drop(d.k,z.dataset.drop)}d=null;G.style.display='none';mark()};
+  const click=e=>{if(moved){e.stopPropagation();e.preventDefault();moved=false}};
+  const ev=[['pointerdown',down],['pointermove',move],['pointerup',end],['pointercancel',end],['click',click]];ev.forEach(([n,f])=>addEventListener(n,f,true));return()=>ev.forEach(([n,f])=>removeEventListener(n,f,true))},[]);
+ const match=(x)=>(cat==='All'||x.cat===cat)&&x.name.toLowerCase().includes(q.toLowerCase());
+ const aslot=(side,x,left)=>h`<button class="slot" style=${{left}} aria-label=${side+' slot'} data-drop=${side==='out'?undefined:side} data-drag=${side!=='out'&&x?'slot:'+side:undefined} data-tip=${tip(x)} style=${{left,touchAction:'none'}} onClick=${()=>side==='out'?good&&go():x&&up({[side]:null,past:[],hist:[]})}>${x&&h`<${Sp} n=${x.id} g=${Object.keys(x.e).length>0}/>`}</button>`;
+ const k=sel,un=k&&item&&!creative&&!item.ok.includes(k);
+ return h`<header><h1>ANVIL LAB</h1><select value=${s.ver} onChange=${e=>up({ver:e.target.value})}><option value="26.4.1">Java 26.4.1</option><option value="1.21.11">Java 1.21.11</option></select><label><input type="checkbox" checked=${creative} onChange=${e=>{setC(e.target.checked);setRes(null)}}/>Creative mode</label>
+ <label>Load my textures <input type="file" multiple accept=".jar,.zip,.png" onChange=${e=>{setNote('Loading...');loadTex([...e.target.files],m=>setNote(m.length?'No texture for: '+m.join(', '):'All textures and font loaded')).catch(()=>setNote('Could not read that file.'))}}/></label><small>${note}</small></header>
+ <div class="tabs">${['Inventory','Anvil','Inspector'].map((t,i)=>btn(t,()=>setView(i),false,view===i))}</div>
+ <main><section class=${col(0)} data-drop="inv"><h2>Inventory</h2>${btn('Items',()=>{setTab('items');setCat('All')},false,tab==='items')}${btn('Enchanted Books',()=>{setTab('books');setCat('All')},false,tab==='books')}<br/>
+ <input placeholder="Search" value=${q} onInput=${e=>setQ(e.target.value)}/><select value=${cat} onChange=${e=>setCat(e.target.value)}>${['All',...new Set(Object.values(tab==='items'?I:E).map(x=>x.cat))].map(c=>h`<option>${c}</option>`)}</select>
+ <div class="grid">${tab==='items'?Object.values(I).filter(match).map(x=>h`<button key=${x.name} class=${'slot '+(s.l&&s.l.id===x.name?'on':'')} aria-label=${x.name} data-tip=${x.name} data-drag=${'item:'+x.name} onClick=${()=>drop('item:'+x.name,'l')}><${Sp} n=${x.name}/></button>`)
+ :Object.entries(E).filter(([,x])=>match(x)).map(([n,x])=>h`<button key=${n} class=${'slot '+(sel===n?'on':item&&!creative&&!item.ok.includes(n)?'dim':'')} aria-label=${x.name} data-drag=${'book:'+n} data-tip=${x.name+' '+R[lv[n]||x.max]+' (max '+R[x.max]+')\n'+x.d+'\nConflicts: '+(Object.keys(E).filter(o=>clash(n,o)).map(o=>E[o].name).join(', ')||'none')+(item&&!item.ok.includes(n)?'\nCannot go on '+item.name:'')} onClick=${()=>setSel(n)}><${Sp} n="book" g=${true}/></button>`)}</div>
+ ${tab==='books'&&k&&h`<div class="row"><b>${E[k].name}</b><br/>${R.slice(1,E[k].max+1).map((r,i)=>btn(r,()=>setLv({...lv,[k]:i+1}),false,(lv[k]||E[k].max)===i+1))}<br/>${btn('Left slot',()=>drop('book:'+k,'l'))}${btn('Right slot',()=>drop('book:'+k,'r'),un)}${btn(plan[k]?'In plan (remove)':'Add to plan',()=>togglePlan(k,lv[k]||E[k].max),!plan[k]&&(!item||un||planned.length>=6||planned.some(([o])=>clash(k,o))))}</div>`}</section>
+ <section class=${col(1)}><div class=${'gui '+(TEX._gui?'tex':'')} style=${TEX._gui?{background:`url(${TEX._gui}) 0 0/145.45% auto`}:{}}>
+ <span class="title">Repair & Name</span><span class="ham"><${Sp} n="Iron Pickaxe"/></span><span class="name">${s.l?(s.l.id==='book'?'Enchanted Book':s.l.id):''}</span>
+ ${aslot('l',s.l,'15.3%')}<span class="deco" style=${{left:'31%'}}>+</span>${aslot('r',s.r,'43.2%')}<span class="deco" style=${{left:'59%'}}>→</span>${aslot('out',good?out.item:null,'76.1%')}</div>
+ <p><b class=${good?'ok':'bad'}>${!out?'':out.err?out.err:out.tooExpensive?'Too Expensive!':'Enchantment Cost: '+out.total}</b> ${msg&&h`<span class="bad">${msg}</span>`}${good&&!creative&&xp[0]<out.total?h`<br/><span class="bad">Not enough levels (you have ${xp[0]})</span>`:''}</p>
+ ${out&&!out.err&&h`<small>Enchantments ${out.cost} + left prior work ${out.lp} + right prior work ${out.rp} + conflicts ${out.extra}. ${out.notes.join('. ')}</small><br/>`}
+ ${btn('Combine',go,!good,good)}${btn('Undo',()=>{const p=s.past.at(-1);up({...p,past:s.past.slice(0,-1)})},!s.past.length)}${btn('Clear slots',()=>up({l:null,r:null,past:[],hist:[]}))}${btn('Reset anvil',()=>{setPlan({});up({l:s.l&&s.l.id!=='book'?{id:s.l.id,e:{},p:0}:null,r:null,past:[],hist:[]})})}
+ <h3>Cheapest order (up to 6 books)</h3><p>${planned.length?list(plan):'Pick an item, then use “Add to plan” on books.'}</p>${btn('Find cheapest order',run,!item||!planned.length)}
+ ${res&&(res.fail?h`<p class="bad">No valid order. A step may be too expensive, or a book may clash with the item.</p>`:h`<ol>${res.steps.map(t=>h`<li>${label(t.l)} [${list(t.l.e)}] + [${list(t.r.e)}]: <b>${t.cost}</b></li>`)}</ol><p>Total: ${res.sum} levels</p>`)}
+ <h3>History</h3><ol>${s.hist.map(x=>h`<li>${x}</li>`)}</ol>
+ <h3>XP points for this operation</h3>Your level <input type="number" min="0" value=${xp[0]} onInput=${e=>setXp([+e.target.value,xp[1]])}/> Bar % <input type="number" min="0" max="99" value=${xp[1]} onInput=${e=>setXp([xp[0],+e.target.value])}/>
+ <p>${good&&xp[0]>=out.total?out.total+' levels = about '+spent(xp[0],Math.min(.99,Math.max(0,xp[1]/100)),out.total)+' XP points':'Needs a valid operation and enough levels.'}</p>
+ <details><summary>Engine self-tests</summary>${tests().map(([n,p])=>h`<div class=${p?'ok':'bad'}>${p?'✓':'✗'} ${n}</div>`)}</details></section>
+ <section class=${col(2)}><h2>Inspector</h2>${shown?h`<div class="slot big"><${Sp} n=${shown.id} g=${Object.keys(shown.e).length>0}/></div>
+ <h3>${shown.id==='book'?'Enchanted Book':shown.id}${good?' (preview)':''}</h3><p>Material: ${shown.id==='book'?'Book':I[shown.id].mat}. Prior work penalty: ${shown.p}</p>
+ ${Object.entries(shown.e).map(([k,v])=>h`<div class="row"><b style=${{color:'#4b1a80'}}>${E[k].name} ${R[v]}</b> / max ${R[E[k].max]}<br/>${E[k].d}</div>`)}
+ <p>${btn('Copy build',()=>{const t=label(shown)+': '+list(shown.e);navigator.clipboard?.writeText(t).then(()=>setMsg('Copied'),()=>setMsg(t))})}${btn('Save build',()=>up({saved:[...s.saved,{name:shown.id+' build',x:shown}]}))} ${msg}</p>`:h`<div class="slot big"><${Sp} n="book"/></div><p style=${{textAlign:'center'}}>Drag an item into the anvil, or click one in your inventory.</p>`}
+ ${best&&h`<p><b>Suggested set:</b> ${best.split(' ').map(a=>E[a.split(':')[0]].name).join(', ')}, Unbreaking, Mending${item.name==='Bow'?' (skip Mending if you add Infinity)':''}</p>`}
+ <h3>Saved builds</h3>${s.saved.map((b,i)=>h`<div class="row"><input value=${b.name} onInput=${e=>up({saved:s.saved.map((o,j)=>j===i?{...o,name:e.target.value}:o)})}/><br/><small>${label(b.x)}: ${list(b.x.e)}</small><br/>${btn('Load left',()=>up({l:b.x,r:null,past:[],hist:[]}))}${btn('Load right',()=>up({r:b.x}))}${btn('Delete',()=>up({saved:s.saved.filter((_,j)=>j!==i)}))}</div>`)}</section></main>`}
+ReactDOM.createRoot(document.getElementById('app')).render(h`<${App}/>`);
+</script></body></html>
